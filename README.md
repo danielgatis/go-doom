@@ -4,10 +4,9 @@
 [![License MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://raw.githubusercontent.com/danielgatis/go-doom/master/LICENSE)
 [![Go Doc](https://img.shields.io/badge/godoc-reference-blue.svg?style=flat-square)](https://godoc.org/github.com/danielgatis/go-doom)
 
-
 Play classic DOOM in pure Go! Single binary with embedded game data, cross-platform, zero dependencies.
 
-<video src="doom1.mp4" controls width="100%"></video>
+https://github.com/user-attachments/assets/4ad9b6f9-6e56-4a5d-9b9f-24f1153c7740
 
 ## Features
 
