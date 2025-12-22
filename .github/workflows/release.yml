@@ -1,0 +1,140 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: write
+
+env:
+  GAMES: "doom1 doom doomu doom2 plutonia tnt"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goos: linux
+            goarch: amd64
+          - os: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+          - os: macos-latest
+            goos: darwin
+            goarch: arm64
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgl1-mesa-dev libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev libxxf86vm-dev
+
+      - name: Get version
+        id: version
+        shell: bash
+        run: echo "version=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
+
+      - name: Build all games
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: "1"
+        run: |
+          mkdir -p dist
+          VERSION=${{ steps.version.outputs.version }}
+          EXT=""
+          if [ "$GOOS" = "windows" ]; then
+            EXT=".exe"
+          fi
+
+          for game in $GAMES; do
+            echo "Building $game..."
+            go build -tags=$game -ldflags="-s -w -X main.version=$VERSION" -o "dist/${game}${EXT}" .
+          done
+
+      - name: Create archives (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          VERSION=${{ steps.version.outputs.version }}
+          GOOS=${{ matrix.goos }}
+          GOARCH=${{ matrix.goarch }}
+
+          mkdir -p archives
+          for game in $GAMES; do
+            ARCHIVE_NAME="${game}_${VERSION}_${GOOS}_${GOARCH}"
+            mkdir -p "tmp/${ARCHIVE_NAME}"
+            cp "dist/${game}" LICENSE README.md "tmp/${ARCHIVE_NAME}/"
+            tar -czf "archives/${ARCHIVE_NAME}.tar.gz" -C tmp "${ARCHIVE_NAME}"
+            rm -rf "tmp/${ARCHIVE_NAME}"
+          done
+
+      - name: Create archives (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $VERSION = "${{ steps.version.outputs.version }}"
+          $GOOS = "${{ matrix.goos }}"
+          $GOARCH = "${{ matrix.goarch }}"
+          $GAMES = "doom1", "doom", "doomu", "doom2", "plutonia", "tnt"
+
+          New-Item -ItemType Directory -Force -Path archives | Out-Null
+
+          foreach ($game in $GAMES) {
+            $ARCHIVE_NAME = "${game}_${VERSION}_${GOOS}_${GOARCH}"
+            $TMP_DIR = "tmp\$ARCHIVE_NAME"
+            New-Item -ItemType Directory -Force -Path $TMP_DIR | Out-Null
+            Copy-Item "dist\${game}.exe", "LICENSE", "README.md" -Destination $TMP_DIR
+            Compress-Archive -Path "$TMP_DIR\*" -DestinationPath "archives\${ARCHIVE_NAME}.zip"
+            Remove-Item -Recurse -Force $TMP_DIR
+          }
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: archives/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: |
+          cd dist
+          sha256sum * > checksums.txt
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
